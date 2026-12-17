@@ -13,11 +13,11 @@ jobs:
           API=https://lotunlocked.pplx.app/port/5000
           fail=""
           try() { for i in 1 2 3; do out=$("$@") && { echo "$out"; return 0; }; sleep 20; done; echo "$out"; return 1; }
-          home=$(curl -s -m 30 -o /dev/null -w "%{http_code}" https://lotdecoder.com/)
-          [ "$home" = "200" ] || { sleep 30; home=$(curl -s -m 30 -o /dev/null -w "%{http_code}" https://lotdecoder.com/); }
+          home=$(curl -s -m 30 -o /dev/null -w "%{http_code}" https://lotdecoder.com/ || true)
+          [ "$home" = "200" ] || { sleep 30; home=$(curl -s -m 30 -o /dev/null -w "%{http_code}" https://lotdecoder.com/ || true); }
           [ "$home" = "200" ] || fail="$fail home=$home"
-          post=$(curl -s -m 30 -o /dev/null -w "%{http_code}" -X POST -H 'content-type: application/json' -d '{"savedOnly":true}' $API/api/finder)
-          case "$post" in 5*|000) sleep 30; post=$(curl -s -m 30 -o /dev/null -w "%{http_code}" -X POST -H 'content-type: application/json' -d '{"savedOnly":true}' $API/api/finder);; esac
+          post=$(curl -s -m 30 -o /dev/null -w "%{http_code}" -X POST -H 'content-type: application/json' -d '{"savedOnly":true}' $API/api/finder || true)
+          case "$post" in 5*|000) sleep 30; post=$(curl -s -m 30 -o /dev/null -w "%{http_code}" -X POST -H 'content-type: application/json' -d '{"savedOnly":true}' $API/api/finder || true);; esac
           case "$post" in 5*|000) fail="$fail saves=$post";; esac
           chk() { python3 -c '
           import json,sys,time
@@ -26,10 +26,10 @@ jobs:
           if s.get("pending",0)>0 and s.get("lastPush") and time.time()*1000-s["lastPush"]>15*60*1000: bad.append("saves not sent for 15+ min")
           if s.get("errorKind"): bad.append("sync error "+s["errorKind"])
           print("; ".join(bad)); sys.exit(1 if bad else 0)'; }
-          s=$(curl -s -m 30 $API/api/sync-status); echo "sync: $s"
+          s=$(curl -s -m 30 $API/api/sync-status || true); echo "sync: $s"
           if ! echo "$s" | chk; then
             # New changes can arrive right after a quiet spell; give the sender 2 minutes before calling it stuck.
-            sleep 120; s=$(curl -s -m 30 $API/api/sync-status); echo "sync again: $s"
+            sleep 120; s=$(curl -s -m 30 $API/api/sync-status || true); echo "sync again: $s"
             echo "$s" | chk || fail="$fail sync"
           fi
           echo "home=$home saves=$post"
