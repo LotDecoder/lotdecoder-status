@@ -19,15 +19,19 @@ jobs:
           post=$(curl -s -m 30 -o /dev/null -w "%{http_code}" -X POST -H 'content-type: application/json' -d '{"savedOnly":true}' $API/api/finder)
           case "$post" in 5*|000) sleep 30; post=$(curl -s -m 30 -o /dev/null -w "%{http_code}" -X POST -H 'content-type: application/json' -d '{"savedOnly":true}' $API/api/finder);; esac
           case "$post" in 5*|000) fail="$fail saves=$post";; esac
-          s=$(curl -s -m 30 $API/api/sync-status)
-          echo "sync: $s"
-          echo "$s" | python3 -c '
+          chk() { python3 -c '
           import json,sys,time
           s=json.load(sys.stdin); bad=[]
           if not s.get("ready"): bad.append("sync not ready")
           if s.get("pending",0)>0 and s.get("lastPush") and time.time()*1000-s["lastPush"]>15*60*1000: bad.append("saves not sent for 15+ min")
           if s.get("errorKind"): bad.append("sync error "+s["errorKind"])
-          print("; ".join(bad)); sys.exit(1 if bad else 0)' || fail="$fail sync"
+          print("; ".join(bad)); sys.exit(1 if bad else 0)'; }
+          s=$(curl -s -m 30 $API/api/sync-status); echo "sync: $s"
+          if ! echo "$s" | chk; then
+            # New changes can arrive right after a quiet spell; give the sender 2 minutes before calling it stuck.
+            sleep 120; s=$(curl -s -m 30 $API/api/sync-status); echo "sync again: $s"
+            echo "$s" | chk || fail="$fail sync"
+          fi
           echo "home=$home saves=$post"
           if [ -n "$fail" ]; then echo "LOT DECODER CHECK FAILED:$fail"; exit 1; fi
           echo OK
