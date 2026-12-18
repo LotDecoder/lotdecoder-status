@@ -24,7 +24,9 @@ jobs:
           s=json.load(sys.stdin); bad=[]
           if not s.get("ready"): bad.append("sync not ready")
           if s.get("pending",0)>0 and s.get("lastPush") and time.time()*1000-s["lastPush"]>15*60*1000: bad.append("saves not sent for 15+ min")
-          if s.get("errorKind"): bad.append("sync error "+s["errorKind"])
+          if "savesStuck" in s:
+            if s.get("savesStuck") or s.get("failingSec",0)>=600: bad.append("saves stuck %ss: %s %s"%(s.get("failingSec"),s.get("errorKind"),s.get("errorFrom","")))
+          elif s.get("errorKind"): bad.append("sync error "+s["errorKind"])
           print("; ".join(bad)); sys.exit(1 if bad else 0)'; }
           s=$(curl -s -m 30 $API/api/sync-status || true); echo "sync: $s"
           if ! echo "$s" | chk; then
