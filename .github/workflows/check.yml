@@ -2,7 +2,8 @@ name: Lot Decoder live check
 # Every minute (uptime plan item 5): each run checks once a minute for 50 minutes; the schedule starts a new run
 # every 15 minutes and the concurrency group keeps exactly one running and one waiting, so there is no gap when a
 # run ends (GitHub delays schedules, which is why one run covers many minutes). A DOWN ends the run as failed and
-# GitHub emails team@lotdecoder.com. Public repo: standard runners are free; no card.
+# GitHub emails team@lotdecoder.com. Inside an announced publish window (window.json, see check.py) the job stays
+# green unless the site is down 5+ min, so the owner gets at most one mail per publish. Public repo: standard runners are free; no card.
 on:
   schedule:
     - cron: "*/15 * * * *"
@@ -12,6 +13,9 @@ on:
         description: "Fail on purpose once (proves the alert email)"
         type: boolean
         default: false
+permissions:
+  contents: read
+  actions: read
 concurrency:
   group: live-check
   cancel-in-progress: false
@@ -22,4 +26,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check every minute for 50 minutes
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: python3 check.py --minutes 50 ${{ inputs.drill && '--drill' || '' }}
