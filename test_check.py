@@ -11,11 +11,12 @@ class Clock:
     def sleep(self, s): self.t += s
 
 
-def run(outage, window, minutes=20, mailed=False, start=T0):
+def run(outage, window, minutes=20, mailed=False, start=T0, rnd_down=None):
     """outage = (first_round, last_round) down, inclusive. Returns (exit_code, log lines, rounds run)."""
     c = Clock(start); rounds = []
     def rnd(i):
         rounds.append(i); c.t += 1
+        if rnd_down is not None: return ["app health (pplx host): HTTP 503"] if i in rnd_down else []
         return ["app health (pplx host): HTTP 503"] if outage and outage[0] <= i <= outage[1] else []
     out = io.StringIO(); code = 0
     with contextlib.redirect_stdout(out):
@@ -69,9 +70,28 @@ class Behaviour(unittest.TestCase):
         self.assertEqual(code, 1); self.assertTrue(any("LOT DECODER DOWN" in l for l in log))
         self.assertLessEqual(rounds[-1], 3)
 
+    def test_flapping_mails_once_at_8_total_minutes(self):
+        # down 4, up 1, down 4: never 5 in a row, but the 8th failed minute mails the owner once
+        c = {2, 3, 4, 5, 7, 8, 9, 10, 12, 13, 14, 15}
+        code, log, rounds = run(None, WIN, minutes=20, rnd_down=c)
+        self.assertEqual(code, 1); self.assertEqual(rounds[-1], 10)
+        self.assertTrue(any("DOWN 8 min in total, on and off" in l for l in log))
+
+    def test_flapping_7_total_minutes_stays_green(self):
+        code, log, rounds = run(None, WIN, minutes=20, rnd_down={2, 3, 4, 5, 7, 8, 9})
+        self.assertIn(code, (0, None))
+
+    def test_total_counts_only_inside_the_window(self):
+        # 6 quiet... outside-window minutes are normal alerts; a fresh window starts at 0
+        st = {"since": None, "mailed": False}
+        for i in range(7):
+            v = check.decide(["x"], T0 + i * 60, (T0, T0 + 3600), st); check.decide([], T0 + i * 60 + 30, (T0, T0 + 3600), st)
+        self.assertEqual(v, "quiet"); self.assertEqual(st["total"], 7)
+        self.assertEqual(check.decide(["x"], T0 + 500, (T0 + 400, T0 + 3600), st), "quiet"); self.assertEqual(st["total"], 1)
+
     def test_blips_reset_the_5_min_count(self):
-        # down 4 min, up 1 round, down 4 min: never 5 min in a row -> green
-        c = [2, 3, 4, 5, 7, 8, 9, 10]
+        # down 4 min, up 1 round, down 3 min: never 5 min in a row, 7 in total -> green
+        c = [2, 3, 4, 5, 7, 8, 9]
         clock = Clock(T0); out = io.StringIO(); code = 0
         def rnd(i):
             clock.t += 1

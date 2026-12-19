@@ -13,7 +13,8 @@ Checks (both app hosts + the public site):
 Announced publish window (Dec 19 2026, /root): release_integrator writes window.json in this repo at "publish
 started" (ops/publish_window.sh). While a window is open the owner's inbox stays quiet: every failure is still
 recorded for the team (::warning annotation + job summary), but the job only ends FAILED (= GitHub's one "Run failed"
-mail to team@, the owner's inbox) when the site has been down for 5+ minutes in a row, and only once per window
+mail to team@, the owner's inbox) when the site has been down for 5+ minutes in a row, or 8 failed minutes in total
+inside the window (a site that flaps), and only once per window
 (a later run that finds a failed run since the window opened stays green). A window lasts at most 60 min from its
 "from", whatever "until" says, so a forgotten window expires on its own. Outside a window nothing changed: two failed
 checks 20 s apart end the run FAILED.
@@ -92,6 +93,7 @@ CHECKS = [
 
 WINDOW_MAX_S = 3600
 OWNER_AFTER_S = 300
+OWNER_TOTAL_MIN = 8  # flapping: 8 failed minutes inside one window, in a row or not (/root Dec 19 2026)
 REPO = os.environ.get("GITHUB_REPOSITORY", "LotDecoder/lotdecoder-status")
 
 
@@ -143,8 +145,8 @@ def owner_mailed_since(start):
 
 def decide(down, now, win, st):
     """One round's verdict. st = {"since": epoch of the first failed round or None, "mailed": bool}. Pure (tested).
-    ok | fail (outside a window: unchanged) | quiet (in a window: team record only) | owner (in a window, down 5+ min:
-    end FAILED once so GitHub mails the owner)."""
+    ok | fail (outside a window: unchanged) | quiet (in a window: team record only) | owner (in a window, down 5+ min
+    in a row, or 8 failed minutes in total inside the window (a flapping site): end FAILED once so GitHub mails the owner)."""
     if not down:
         st["since"] = None
         return "ok"
@@ -152,7 +154,10 @@ def decide(down, now, win, st):
         st["since"] = now
     if win is None:
         return "fail"
-    if st.get("mailed") or now - st["since"] < OWNER_AFTER_S:
+    if st.get("win") != win[0]:
+        st["win"], st["total"] = win[0], 0
+    st["total"] = st.get("total", 0) + 1  # one failed round = one minute down inside this window
+    if st.get("mailed") or (now - st["since"] < OWNER_AFTER_S and st["total"] < OWNER_TOTAL_MIN):
         return "quiet"
     st["mailed"] = True
     return "owner"
@@ -208,7 +213,8 @@ def main(argv=None, round_fn=one_round, clock=time.time, sleep=time.sleep, windo
             sys.exit(1)
         if verdict == "owner":
             mins = round((now - st["since"]) / 60, 1)
-            msg = f"LOT DECODER STILL DOWN after {mins} min during an announced publish: " + " | ".join(down)
+            why = f"STILL DOWN after {mins} min" if now - st["since"] >= OWNER_AFTER_S else f"DOWN {st['total']} min in total, on and off,"
+            msg = f"LOT DECODER {why} during an announced publish: " + " | ".join(down)
             print(f"{stamp} {msg}")
             summary(f"## {msg}\n\nWindow {time.strftime('%H:%M', time.gmtime(win[0]))}-{time.strftime('%H:%M', time.gmtime(win[1]))}Z. Owner: release_integrator (answer within 15 minutes), backup uptime_architect.")
             sys.exit(1)
