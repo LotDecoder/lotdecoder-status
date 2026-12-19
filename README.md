@@ -1,1 +1,1 @@
-Checks lotdecoder.com every 5 minutes: home page loads, saves are accepted, live data syncing. A failed run emails team@lotdecoder.com.
+Lot Decoder live check, every minute: app health and live-data ready on both hosts (lotunlocked.pplx.app and lotdecoder.com), the home page, and every 5 minutes saves accepted. A failure is rechecked after 20 s; two failures end the run as failed and GitHub emails team@lotdecoder.com. Run with drill=true to test the alert.

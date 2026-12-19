@@ -1,39 +1,25 @@
 name: Lot Decoder live check
+# Every minute (uptime plan item 5): each run checks once a minute for 50 minutes; the schedule starts a new run
+# every 15 minutes and the concurrency group keeps exactly one running and one waiting, so there is no gap when a
+# run ends (GitHub delays schedules, which is why one run covers many minutes). A DOWN ends the run as failed and
+# GitHub emails team@lotdecoder.com. Public repo: standard runners are free; no card.
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "*/15 * * * *"
   workflow_dispatch:
+    inputs:
+      drill:
+        description: "Fail on purpose once (proves the alert email)"
+        type: boolean
+        default: false
+concurrency:
+  group: live-check
+  cancel-in-progress: false
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 58
     steps:
-      - name: Site, saves and sync
-        run: |
-          API=https://lotunlocked.pplx.app/port/5000
-          fail=""
-          try() { for i in 1 2 3; do out=$("$@") && { echo "$out"; return 0; }; sleep 20; done; echo "$out"; return 1; }
-          home=$(curl -s -m 30 -o /dev/null -w "%{http_code}" https://lotdecoder.com/ || true)
-          [ "$home" = "200" ] || { sleep 30; home=$(curl -s -m 30 -o /dev/null -w "%{http_code}" https://lotdecoder.com/ || true); }
-          [ "$home" = "200" ] || fail="$fail home=$home"
-          post=$(curl -s -m 30 -o /dev/null -w "%{http_code}" -X POST -H 'content-type: application/json' -d '{"savedOnly":true}' $API/api/finder || true)
-          case "$post" in 5*|000) sleep 30; post=$(curl -s -m 30 -o /dev/null -w "%{http_code}" -X POST -H 'content-type: application/json' -d '{"savedOnly":true}' $API/api/finder || true);; esac
-          case "$post" in 5*|000) fail="$fail saves=$post";; esac
-          chk() { python3 -c '
-          import json,sys,time
-          s=json.load(sys.stdin); bad=[]
-          if not s.get("ready"): bad.append("sync not ready")
-          if s.get("pending",0)>0 and s.get("lastPush") and time.time()*1000-s["lastPush"]>15*60*1000: bad.append("saves not sent for 15+ min")
-          if "savesStuck" in s:
-            if s.get("savesStuck") or s.get("failingSec",0)>=600: bad.append("saves stuck %ss: %s %s"%(s.get("failingSec"),s.get("errorKind"),s.get("errorFrom","")))
-          elif s.get("errorKind"): bad.append("sync error "+s["errorKind"])
-          print("; ".join(bad)); sys.exit(1 if bad else 0)'; }
-          s=$(curl -s -m 30 $API/api/sync-status || true); echo "sync: $s"
-          if ! echo "$s" | chk; then
-            # New changes can arrive right after a quiet spell; give the sender 2 minutes before calling it stuck.
-            sleep 120; s=$(curl -s -m 30 $API/api/sync-status || true); echo "sync again: $s"
-            echo "$s" | chk || fail="$fail sync"
-          fi
-          echo "home=$home saves=$post"
-          if [ -n "$fail" ]; then echo "LOT DECODER CHECK FAILED:$fail"; exit 1; fi
-          echo OK
+      - uses: actions/checkout@v4
+      - name: Check every minute for 50 minutes
+        run: python3 check.py --minutes 50 ${{ inputs.drill && '--drill' || '' }}
